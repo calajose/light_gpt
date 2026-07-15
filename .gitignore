@@ -8,3 +8,7 @@ __pycache__/
 .git/
 # Archivos temporales
 .DS_Store
+# Archivos de gestión del proyecto (privados)
+AGENT.md
+SituacionProyecto*.md
+Ideas para*.txt
