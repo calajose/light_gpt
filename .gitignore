@@ -1,0 +1,10 @@
+# Configuración
+light_gpt.json
+light_gpt_salt.bin
+# Python
+__pycache__/
+*.pyc
+# Git
+.git/
+# Archivos temporales
+.DS_Store
