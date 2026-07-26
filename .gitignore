@@ -10,5 +10,7 @@ __pycache__/
 .DS_Store
 # Archivos de gestión del proyecto (privados)
 AGENT.md
+# Virtual environment
+.venv/
 SituacionProyecto*.md
 Ideas para*.txt

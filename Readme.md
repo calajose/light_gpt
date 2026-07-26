@@ -8,44 +8,63 @@ Permite conectar con los principales proveedores de IA del mercado de forma grat
 
 ## ✨ Características Principales
 
-* **Multiproveedor:** Soporte nativo para Google (Gemini), Groq (Llama/Mixtral), Cohere (Command) y OpenRouter (Modelos Free).
-* **Seguridad de Claves:** Las API Keys no se guardan en texto plano; se almacenan cifradas (XOR + Hex) en el archivo de configuración local.
+* **Multiproveedor:** Soporte nativo para **7 proveedores** — Google (Gemini), Groq (Llama/Mixtral), Cohere (Command), Mistral, NVIDIA, OpenRouter (Modelos Free) y **Ollama** (local/remoto sin API Key).
+* **Seguridad de Claves:** Las API Keys no se guardan en texto plano. Usa el **keyring del sistema** (gnome-keyring/KWallet) cuando está disponible, o **PBKDF2-HMAC-SHA256 + XOR-256** con contraseña maestra como fallback.
+* **Streaming (Ollama):** Respuestas en tiempo real, token a token, con renderizado progresivo.
+* **Renderizado Markdown:** Visualización formateada de negrita, cursiva, código, tablas, listas y encabezados directamente en la interfaz.
 * **Analizador de Archivos (📎):** Capacidad para cargar scripts (`.py`, `.js`, `.c`, etc.) o documentos de texto para que la IA los analice, complete o corrija.
 * **Optimización para Hardware Antiguo:** Interfaz construida íntegramente en **Tkinter**, garantizando fluidez incluso en equipos con poca RAM.
 * **Modo Siempre Encima (📌):** Opción para mantener la ventana flotante sobre otras aplicaciones.
-* **Búsqueda Web (🌐):** Integración con Google Search (disponible para modelos Gemini compatibles).
+* **Búsqueda Web (🌐):** Integración con **Google Search** (Gemini), **DuckDuckGo Lite** (Groq, Mistral, OpenRouter, NVIDIA, Ollama) y **conector nativo** (Cohere).
+* **UI no bloqueante:** Las peticiones a la API corren en segundo plano. La interfaz sigue responsiva y puedes **cancelar** la petición en cualquier momento.
+* **Botón de copiar (📋):** Copia la respuesta de la IA al portapapeles con un clic.
+* **Atajo de teclado:** `Ctrl+Enter` para enviar mensajes rápidamente.
 
 ---
 
 ## 🚀 Requisitos del Sistema
 
 * **Python 3.x** (Instalado por defecto en la mayoría de las distribuciones).
-* **Librerías estándar:** No requiere instalaciones complejas de `pip` (utiliza `tkinter`, `http.client`, `json`, `filedialog`).
+* **Entorno virtual:** Se recomienda crear un `.venv` para aislar dependencias.
+* **Dependencia pip:** `ddgs>=9.14.4` (necesaria para la búsqueda web por DuckDuckGo).
 * **Conexión a Internet:** Necesaria para la comunicación con las APIs de los proveedores.
 
 ---
 
 ## 🛠️ Instalación y Actualización
 
-El proyecto incluye un script de automatización (`instalar_lightgpt.sh`) que configura el lanzador en tu menú de aplicaciones y gestiona el icono de forma automática.
+El proyecto incluye un script de automatización (`scripts/instalar_light_gpt.sh`) que configura el lanzador en tu menú de aplicaciones y gestiona el icono de forma automática.
 
 ### Pasos para instalar:
 
-1.  **Preparar los archivos:** Coloca en una misma carpeta:
-    * El script principal (ej: `light_gpt.py`).
-    * El icono `light_gpt.png`.
-    * El instalador `instalar_lightgpt.sh`.
+1.  **Preparar los archivos:** Coloca en una misma carpeta la totalidad del proyecto (script, icono, scripts/).
 
-2.  **Dar permisos al instalador:**
+2.  **Crear el entorno virtual e instalar dependencias:**
     ```bash
-    chmod +x instalar_lightgpt.sh
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
     ```
 
-3.  **Ejecutar la instalación:**
+3.  **Dar permisos al instalador:**
     ```bash
-    ./instalar_lightgpt.sh
+    chmod +x scripts/instalar_light_gpt.sh
+    ```
+
+4.  **Ejecutar la instalación:**
+    ```bash
+    ./scripts/instalar_light_gpt.sh
     ```
     *El script solicitará el nombre de tu archivo `.py`. Al finalizar, el programa aparecerá en tu menú de aplicaciones (categoría Desarrollo o Accesorios).*
+
+### Desinstalación:
+
+El proyecto incluye un script de desinstalación (`scripts/desinstalar_light_gpt.sh`) que elimina el lanzador y el icono del sistema.
+
+```bash
+chmod +x scripts/desinstalar_light_gpt.sh
+./scripts/desinstalar_light_gpt.sh
+```
 
 ---
 
@@ -53,17 +72,22 @@ El proyecto incluye un script de automatización (`instalar_lightgpt.sh`) que co
 
 1.  Inicia la aplicación y pulsa el icono de engranaje (**⚙**).
 2.  Elige tu proveedor (se recomienda **Groq** por su extrema velocidad o **Google** por capacidad de razonamiento).
-3.  Introduce tu **API KEY**.
-4.  Pulsa el botón de refresco (**🔄**) para obtener la lista actualizada de modelos activos.
-5.  Pulsa **GUARDAR**.
+3.  Introduce tu **API KEY** (no necesaria para Ollama).
+4.  Si no dispones de keyring del sistema, se te pedirá una **contraseña maestra** para proteger las claves locales.
+5.  Pulsa el botón de refresco (**🔄**) para obtener la lista actualizada de modelos activos.
+6.  Pulsa **GUARDAR**.
 
 ---
 
 ## 📋 Notas Técnicas y Seguridad
 
 * **Persistencia:** La configuración se guarda en `light_gpt.json` dentro de la carpeta del script.
-* **Cifrado:** Si el archivo de configuración es comprometido, las claves no son legibles directamente gracias a la ofuscación XOR.
-* **Timeouts:** El sistema tiene un tiempo de espera de 60 segundos, optimizado para que el procesador Atom no interrumpa peticiones largas cuando se envían archivos.
+* **Cifrado:** 
+  - **Nivel A (keyring):** La API Key se almacena en el keyring del SO (gnome-keyring, KWallet, Credential Store). No se escribe en disco.
+  - **Nivel B (PBKDF2):** Si no hay keyring, se deriva una clave de 256 bits con PBKDF2-HMAC-SHA256 (200 000 iteraciones) desde una contraseña maestra, y se cifra la API Key con XOR-256. La contraseña maestra nunca se guarda en disco.
+  - **Legacy v1.9:** Si la contraseña maestra está vacía, se usa el cifrado XOR simple hacia atrás compatible.
+* **Timeouts:** 60 segundos para APIs cloud, 300 segundos para Ollama (modelos locales).
+* **Streaming:** Ollama renderiza la respuesta en tiempo real; el resto de proveedores reciben la respuesta completa.
 
 ---
 

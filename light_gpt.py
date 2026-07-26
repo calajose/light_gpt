@@ -1,7 +1,15 @@
 """
-LightGPT v1.96 — Búsqueda Web Universal
+LightGPT v2.0.0
 =================================================
-Cambios respecto a v1.94:
+Cambios respecto a v1.96:
+
+  [NEW] Proveedor Ollama
+    - Se conecta a Ollama local/remoto mediante su API nativa (/api/chat).
+    - Sin necesidad de API Key.
+    - Sincronización de modelos locales vía /api/tags.
+    - Host y puerto configurables (localhost:11434 por defecto).
+    - Búsqueda web mediante DuckDuckGo injection (como Groq/Mistral).
+    - Verificación de conexión al seleccionar el proveedor.
 
   [NEW] Búsqueda web para todos los proveedores
     - Google: Se mantiene sin cambios (Grounding).
@@ -239,6 +247,7 @@ class MotorIA:
         "Mistral"   : ["mistral-small-latest", "open-mistral-7b"],
         "OpenRouter": ["openrouter/free"],
         "NVIDIA"    : ["meta/llama-3.1-70b-instruct", "meta/llama-3.1-8b-instruct", "nvidia/nemotron-4-340b-instruct"],
+        "Ollama"    : [],
     }
 
     def __init__(self, gestor_claves: GestorClaves):
@@ -253,7 +262,7 @@ class MotorIA:
 
     def _cargar_config(self) -> dict:
         defaults = {"api_key": "", "model": "gemini-2.0-flash", "provider": "Google",
-                    "key_storage": "pbkdf2"}
+                    "key_storage": "pbkdf2", "ollama_host": "localhost:11434"}
         if not os.path.exists(self.CONFIG_FILE):
             return defaults
         try:
@@ -314,32 +323,17 @@ class MotorIA:
         self.historial.clear()
 
     def _buscar_duckduckgo(self, query: str) -> str:
-        import urllib.request
-        import urllib.parse
-        import re
-        import html as html_module
-
-        url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
         try:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=10) as response:
-                html = response.read().decode('utf-8', errors='ignore')
-                
-                # Buscar snippets en DuckDuckGo HTML
-                snippets = re.findall(r'<a class="result__snippet[^>]*>(.*?)</a>', html, re.IGNORECASE | re.DOTALL)
-                if not snippets:
-                    # Alternativa por si cambia el HTML de DuckDuckGo Lite
-                    snippets = re.findall(r'class="result-snippet"[^>]*>(.*?)</', html, re.IGNORECASE | re.DOTALL)
-                
-                if not snippets:
+            from ddgs import DDGS
+            with DDGS() as ddgs:
+                results = list(ddgs.text(query, max_results=4))
+                if not results:
                     return ""
                 
                 clean_snippets = []
-                for s in snippets[:4]: # Tomar hasta 4 resultados
-                    s = re.sub(r'<[^>]+>', '', s)
-                    s = html_module.unescape(s)
-                    clean_snippets.append(s.strip()[:500]) # Límite de seguridad por snippet
+                for r in results:
+                    s = r.get("body", "")
+                    clean_snippets.append(s.strip()[:500])
                 
                 return "\n\n".join(clean_snippets)
         except Exception:
@@ -356,7 +350,7 @@ class MotorIA:
         m   = self.config["model"]
         key = self.config["api_key"]
 
-        if not key:
+        if not key and p != "ollama":
             return "⚠️ No hay API Key configurada. Pulsa ⚙ para añadirla."
 
         self._evento_stop.clear()
@@ -366,6 +360,8 @@ class MotorIA:
             headers = {"Content-Type": "application/json"}
             if p != "google":
                 headers["Authorization"] = f"Bearer {key}"
+
+            port = None
 
             if p == "google":
                 history = [
@@ -405,6 +401,14 @@ class MotorIA:
                 host, url = "integrate.api.nvidia.com", "/v1/chat/completions"
                 payload   = {"model": m, "messages": history}
 
+            elif p == "ollama":
+                history = [{"role": r["role"], "content": r["content"]} for r in self.historial]
+                host_parts = self.config.get("ollama_host", "localhost:11434").split(":")
+                host = host_parts[0]
+                port = int(host_parts[1]) if len(host_parts) > 1 else 11434
+                url = "/api/chat"
+                payload = {"model": m, "messages": history, "stream": False}
+
             else:
                 history = [{"role": r["role"], "content": r["content"]} for r in self.historial]
                 host, url = "openrouter.ai", "/api/v1/chat/completions"
@@ -412,7 +416,7 @@ class MotorIA:
                 headers["HTTP-Referer"] = "https://github.com/jmcala/light_gpt"
                 headers["X-Title"] = "LightGPT"
 
-            if busqueda_web and p in ("groq", "mistral", "openrouter", "cohere", "nvidia"):
+            if busqueda_web and p in ("groq", "mistral", "openrouter", "cohere", "nvidia", "ollama"):
                 query = self.historial[-1]["content"]
                 ddg_context = self._buscar_duckduckgo(query)
                 if ddg_context:
@@ -424,7 +428,8 @@ class MotorIA:
                     self._ultima_respuesta_con_web = True
 
             # Guardar referencia a la conexión para poder cerrarla desde stop()
-            conn = http.client.HTTPSConnection(host, timeout=60)
+            timeout = 300 if p == "ollama" else 60
+            conn = http.client.HTTPSConnection(host, timeout=timeout) if not port else http.client.HTTPConnection(host, port=port, timeout=timeout)
             self._conn_activa = conn
             conn.request("POST", url, body=json.dumps(payload), headers=headers)
 
@@ -492,6 +497,12 @@ class MotorIA:
                  return "Sin respuesta válida de Cohere v2."
             else:
                 pass # Si no entra en los if de arriba, que caiga al parseo estandar de error
+        if p == "ollama":
+            if 'message' in data and 'content' in data['message']:
+                return data['message']['content']
+            if 'error' in data:
+                return f"Error Ollama: {data['error']}"
+            return f"Error: respuesta Ollama inesperada: {str(data)[:200]}"
         if 'choices' in data and data['choices']:
             choice = data['choices'][0]
             ans = choice.get('message', {}).get('content', '') or choice.get('text', '')
@@ -527,16 +538,97 @@ class MotorIA:
             except Exception:
                 pass
 
+    def _peticion_api_streaming(self, streaming_callback, busqueda_web: bool = False) -> str:
+        """
+        Versión streaming para Ollama. Lee NDJSON línea por línea y llama
+        a streaming_callback(token) por cada token recibido.
+        Retorna el texto completo al finalizar.
+        """
+        m = self.config["model"]
+
+        self._evento_stop.clear()
+        self._ultima_respuesta_con_web = False
+
+        try:
+            headers = {"Content-Type": "application/json"}
+
+            history = [{"role": r["role"], "content": r["content"]} for r in self.historial]
+            host_parts = self.config.get("ollama_host", "localhost:11434").split(":")
+            host = host_parts[0]
+            port = int(host_parts[1]) if len(host_parts) > 1 else 11434
+            url = "/api/chat"
+            payload = {"model": m, "messages": history, "stream": True}
+
+            if busqueda_web:
+                query = self.historial[-1]["content"]
+                ddg_context = self._buscar_duckduckgo(query)
+                if ddg_context:
+                    nuevo_texto = f"Contexto de búsqueda web:\n{ddg_context}\n\nResponde a la siguiente instrucción usando la información anterior de manera concisa:\n{query}"
+                    payload["messages"][-1]["content"] = nuevo_texto
+                    self._ultima_respuesta_con_web = True
+
+            conn = http.client.HTTPConnection(host, port=port, timeout=300)
+            self._conn_activa = conn
+            conn.request("POST", url, body=json.dumps(payload), headers=headers)
+
+            if self._evento_stop.is_set():
+                conn.close()
+                return "⏹ Petición cancelada por el usuario."
+
+            res = conn.getresponse()
+
+            texto_completo = ""
+            buffer = ""
+            done = False
+
+            while not done:
+                chunk = res.read(1024)
+                if not chunk:
+                    break
+                buffer += chunk.decode('utf-8', errors='replace')
+
+                while "\n" in buffer:
+                    linea, buffer = buffer.split("\n", 1)
+                    linea = linea.strip()
+                    if not linea:
+                        continue
+                    try:
+                        data = json.loads(linea)
+                    except json.JSONDecodeError:
+                        continue
+                    if data.get("done"):
+                        done = True
+                        break
+                    token = data.get("message", {}).get("content", "")
+                    if token:
+                        texto_completo += token
+                        streaming_callback(token)
+
+            return texto_completo
+
+        except OSError:
+            if self._evento_stop.is_set():
+                return "⏹ Petición cancelada por el usuario."
+            return "Error de conexión: socket cerrado inesperadamente."
+        except Exception as e:
+            return f"Error de conexión: {e}"
+        finally:
+            self._conn_activa = None
+
     # ── Petición asíncrona (llamada desde la UI) ──────────────────────────────
 
-    def peticion_api_async(self, callback, busqueda_web: bool = False):
+    def peticion_api_async(self, callback, busqueda_web: bool = False, streaming_callback=None):
         """
         Lanza peticion_api() en un hilo daemon.
         Cuando termina llama a callback(respuesta: str) desde el hilo secundario.
         La UI debe usar root.after(0, ...) para actualizar widgets desde callback.
+        Si streaming_callback se proporciona y el proveedor es Ollama, usa streaming.
         """
         def _worker():
-            resultado = self.peticion_api(busqueda_web=busqueda_web)
+            if streaming_callback and self.config["provider"].lower() == "ollama":
+                resultado = self._peticion_api_streaming(streaming_callback, busqueda_web=busqueda_web)
+            else:
+                resultado = self.peticion_api(busqueda_web=busqueda_web)
             usó_web   = self._ultima_respuesta_con_web
             callback(resultado, usó_web)
 
@@ -547,7 +639,7 @@ class MotorIA:
 
     def sincronizar_modelos(self, proveedor: str) -> bool:
         key = self.config.get("api_key", "")
-        if not key:
+        if not key and proveedor != "Ollama":
             return False
         try:
             if proveedor == "Google":
@@ -620,6 +712,20 @@ class MotorIA:
                                  if ":free" in m['id'].lower()])
                 self.modelos_sugeridos["OpenRouter"] = libres or ["openrouter/free"]
 
+            elif proveedor == "Ollama":
+                host_parts = self.config.get("ollama_host", "localhost:11434").split(":")
+                host = host_parts[0]
+                port = int(host_parts[1]) if len(host_parts) > 1 else 11434
+                conn = http.client.HTTPConnection(host, port=port, timeout=5)
+                conn.request("GET", "/api/tags")
+                data = json.loads(conn.getresponse().read().decode())
+                ids  = sorted([m['name'] for m in data.get('models', [])])
+                self.modelos_sugeridos["Ollama"] = ids
+                for mid in ids:
+                    if mid not in self.CAPACIDADES_CONOCIDAS:
+                        self.CAPACIDADES_CONOCIDAS[mid] = {
+                            "vision": False, "tools": False, "long_ctx": False}
+
             return True
         except Exception:
             return False
@@ -667,6 +773,9 @@ class MarkdownTk:
         w.tag_config("li",          font=self.FONT_NORMAL, lmargin1=18, lmargin2=30)
         w.tag_config("hr",          font=("DejaVu Sans", 3),
                      background=self.COLOR_HR, relief="sunken", spacing1=6, spacing3=6)
+        w.tag_config("table",       font=("DejaVu Sans Mono", 9),
+                     background="#f5f5f5", lmargin1=10, lmargin2=10, rmargin=10,
+                     spacing1=2, spacing3=2)
         w.tag_config("user_label",    font=("DejaVu Sans", 10, "bold"), foreground="#1a73e8")
         w.tag_config("ia_label",      font=("DejaVu Sans", 10, "bold"), foreground="#2e7d32")
         w.tag_config("sys_label",     font=("DejaVu Sans", 9),          foreground="#999999")
@@ -707,6 +816,17 @@ class MarkdownTk:
                 self._insertar_inline(li.group(2), "li")
                 i += 1
                 continue
+            if self._es_linea_tabla(linea) and not self._es_separador_tabla(linea):
+                tabla = []
+                while i < n and self._es_linea_tabla(lineas[i]):
+                    tabla.append(lineas[i])
+                    i += 1
+                if len(tabla) >= 2:
+                    self._insertar_tabla(tabla)
+                else:
+                    self._insertar_inline(linea, "normal")
+                    w.insert(tk.END, "\n")
+                continue
             if linea.strip() == "":
                 w.insert(tk.END, "\n")
                 i += 1
@@ -737,6 +857,89 @@ class MarkdownTk:
         if pos < len(texto):
             w.insert(tk.END, texto[pos:], tag_base)
 
+    # ──────────────────────────────────────────────────────────────────────────
+    # Métodos para manejo de tablas markdown
+    # ──────────────────────────────────────────────────────────────────────────
+
+    def _es_linea_tabla(self, linea: str) -> bool:
+        t = linea.strip()
+        return t.startswith('|') and t.count('|') >= 2
+
+    def _es_separador_tabla(self, linea: str) -> bool:
+        t = linea.strip()
+        if not t.startswith('|') or t.count('|') < 2:
+            return False
+        interior = t.strip('|')
+        celdas = [c.strip() for c in interior.split('|')]
+        for c in celdas:
+            if c and not re.match(r'^:?-{3,}:?$', c):
+                return False
+        return len([c for c in celdas if c]) > 0
+
+    def _parsear_alineacion(self, linea: str) -> list:
+        t = linea.strip()
+        celdas = [c.strip() for c in t.strip('|').split('|')]
+        alineaciones = []
+        for c in celdas:
+            if c.startswith(':') and c.endswith(':'):
+                alineaciones.append('center')
+            elif c.endswith(':'):
+                alineaciones.append('right')
+            else:
+                alineaciones.append('left')
+        return alineaciones
+
+    def _parsear_celdas(self, linea: str) -> list:
+        return [c.strip() for c in linea.strip().strip('|').split('|')]
+
+    def _formatear_celda(self, texto: str, ancho: int, alineacion: str) -> str:
+        if alineacion == 'right':
+            return texto.rjust(ancho)
+        elif alineacion == 'center':
+            return texto.center(ancho)
+        return texto.ljust(ancho)
+
+    def _insertar_tabla(self, lineas_tabla: list):
+        w = self.w
+        idx_sep = None
+        for idx, l in enumerate(lineas_tabla):
+            if self._es_separador_tabla(l):
+                idx_sep = idx
+                break
+        if idx_sep is not None:
+            encabezados = self._parsear_celdas(lineas_tabla[0])
+            alineaciones = self._parsear_alineacion(lineas_tabla[idx_sep])
+            filas = [self._parsear_celdas(l) for l in lineas_tabla[idx_sep+1:]]
+        else:
+            filas = [self._parsear_celdas(l) for l in lineas_tabla]
+            alineaciones = ['left'] * len(filas[0]) if filas else []
+            encabezados = []
+        num_cols = len(encabezados) if idx_sep is not None else (len(filas[0]) if filas else 0)
+        if num_cols == 0:
+            return
+        anchos = [4] * num_cols
+        for j, h in enumerate(encabezados[:num_cols]):
+            anchos[j] = max(anchos[j], len(h))
+        for fila in filas:
+            for j, c in enumerate(fila[:num_cols]):
+                anchos[j] = max(anchos[j], len(c))
+        while len(alineaciones) < num_cols:
+            alineaciones.append('left')
+        lineas_render = []
+        if idx_sep is not None:
+            cols = [self._formatear_celda(encabezados[j], anchos[j], 'left')
+                    for j in range(len(encabezados[:num_cols]))]
+            lineas_render.append("  " + "  ".join(cols))
+        sep = ["-" * anchos[j] for j in range(num_cols)]
+        lineas_render.append("  " + "  ".join(sep))
+        for fila in filas:
+            cols = []
+            for j in range(num_cols):
+                texto = fila[j] if j < len(fila) else ""
+                cols.append(self._formatear_celda(texto, anchos[j], alineaciones[j]))
+            lineas_render.append("  " + "  ".join(cols))
+        w.insert(tk.END, "\n" + "\n".join(lineas_render) + "\n", "table")
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # CAPA 3: INTERFAZ TKINTER
@@ -752,7 +955,7 @@ class LightGPT:
         self.root   = root
         self._estado = self.ESTADO_LISTO
 
-        self.root.title("Light GPT v1.96")
+        self.root.title("Light GPT v2.0.0")
         self.root.geometry("680x820")
         self._establecer_icono()
 
@@ -774,6 +977,8 @@ class LightGPT:
         self.siempre_encima = tk.BooleanVar(value=False)
         self.busqueda_web   = tk.BooleanVar(value=busqueda_config)
         self.var_proveedor  = tk.StringVar(value=prov_config)
+        self._streaming_activo = False
+        self._texto_streaming = ""
 
         # 5. SINCRONIZACIÓN AUTOMÁTICA (La clave que faltaba)
         # Llamamos al método que ya tienes en MotorIA para poblar capacidades
@@ -1043,7 +1248,7 @@ class LightGPT:
         texto = self.entrada.get("1.0", tk.END).strip()
         if not texto:
             return
-        if not self.motor.config.get("api_key"):
+        if not self.motor.config.get("api_key") and self.motor.config.get("provider", "").lower() != "ollama":
             messagebox.showwarning("Sin API Key",
                                    "Configura tu API Key en ⚙ antes de enviar.")
             return
@@ -1060,19 +1265,48 @@ class LightGPT:
             self.root.after(0, lambda: self._procesar_respuesta(respuesta, usó_web))
 
         self.motor.peticion_api_async(on_respuesta,
-                                      busqueda_web=self.busqueda_web.get())
+                                      busqueda_web=self.busqueda_web.get(),
+                                      streaming_callback=self._on_token_streaming)
+
+    def _on_token_streaming(self, token: str):
+        """Recibe un token parcial del streaming (hilo secundario)."""
+        self.root.after(0, self._insertar_token_ui, token)
+
+    def _insertar_token_ui(self, token: str):
+        """Inserta un token en el chat en tiempo real (hilo principal Tkinter)."""
+        self.chat_log.config(state='normal')
+        if not self._streaming_activo:
+            self._borrar_thinking()
+            prefijo = "IA 🌐:" if self.motor._ultima_respuesta_con_web else "IA:"
+            self._stream_start_index = self.chat_log.index(tk.END)
+            self.chat_log.insert(tk.END, f"\n{prefijo} ", "ia_label")
+            self._streaming_activo = True
+            self._texto_streaming = token
+        else:
+            self._texto_streaming += token
+        self.chat_log.insert(tk.END, token, "normal")
+        self.chat_log.see(tk.END)
+        self.chat_log.config(state='disabled')
 
     def _procesar_respuesta(self, respuesta: str, usó_web: bool = False):
         """Siempre ejecutado en el hilo principal de Tkinter."""
-        self._borrar_thinking()            # ← elimina el indicador
+        self._borrar_thinking()
         self._set_estado_listo()
-        
+
+        # Limpiar bloque de streaming si estaba activo
+        if self._streaming_activo:
+            self._streaming_activo = False
+            if hasattr(self, '_stream_start_index'):
+                self.chat_log.config(state='normal')
+                self.chat_log.delete(self._stream_start_index, tk.END)
+                self.chat_log.insert(tk.END, "\n")
+                self.chat_log.config(state='disabled')
+
         if not respuesta:
             respuesta = "⚠️ El modelo no devolvió ninguna respuesta (respuesta vacía)."
             usó_web = False
 
         self._insertar_respuesta_ia(respuesta, web=usó_web)
-        # No añadir al historial si fue cancelado o es un mensaje de estado
         if not respuesta.startswith("⏹") and not respuesta.startswith("⚠️"):
             self.motor.agregar_mensaje("assistant", respuesta)
 
@@ -1188,19 +1422,52 @@ class LightGPT:
             lbl_sync.config(text="…")
             top.update_idletasks()
             self.motor.config["api_key"] = en_k.get()
+            if cb_p.get() == "Ollama":
+                self.motor.config["ollama_host"] = en_host.get()
             ok = self.motor.sincronizar_modelos(cb_p.get())
             cb_m['values'] = self.motor.modelos_sugeridos[cb_p.get()]
             lbl_sync.config(text="✓" if ok else "✗ sin red")
 
         tk.Button(fm, text="🔄", command=refresh).pack(side=tk.LEFT, padx=2)
-        cb_p.bind("<<ComboboxSelected>>", lambda _: (
-            cb_m.config(values=self.motor.modelos_sugeridos[cb_p.get()]),
-            cb_m.set(""), lbl_sync.config(text="")))
 
-        tk.Label(top, text="API KEY:", font=("DejaVu Sans", 9, "bold")).pack(pady=(8, 2))
-        en_k = tk.Entry(top, width=42, show="*")
+        # ── Host (Ollama) ──────────────────────────────────────────────────────
+        frame_host = tk.Frame(top)
+        tk.Label(frame_host, text="Host:puerto:", font=("DejaVu Sans", 9, "bold")).pack(side=tk.LEFT)
+        en_host = tk.Entry(frame_host, width=25)
+        en_host.insert(0, self.motor.config.get("ollama_host", "localhost:11434"))
+        en_host.pack(side=tk.LEFT, padx=4)
+
+        def mostrar_host_ollama():
+            if cb_p.get() == "Ollama":
+                frame_host.pack(pady=(8, 2), fill=tk.X, padx=20)
+            else:
+                frame_host.pack_forget()
+
+        mostrar_host_ollama()
+
+        def on_provider_change(_=None):
+            cb_m.config(values=self.motor.modelos_sugeridos[cb_p.get()])
+            cb_m.set("")
+            lbl_sync.config(text="")
+            mostrar_host_ollama()
+            mostrar_api_key()
+
+        cb_p.bind("<<ComboboxSelected>>", on_provider_change)
+
+        # ── API Key (oculta para Ollama) ─────────────────────────────────────
+        frame_api_key = tk.Frame(top)
+        tk.Label(frame_api_key, text="API KEY:", font=("DejaVu Sans", 9, "bold")).pack(pady=(8, 2))
+        en_k = tk.Entry(frame_api_key, width=42, show="*")
         en_k.insert(0, self.motor.config["api_key"])
         en_k.pack(pady=4)
+
+        def mostrar_api_key():
+            if cb_p.get() == "Ollama":
+                frame_api_key.pack_forget()
+            else:
+                frame_api_key.pack(pady=(8, 2))
+
+        mostrar_api_key()
 
         # ── Sección contraseña maestra ────────────────────────────────────────
         sep = tk.Frame(top, height=1, bg="#cccccc")
@@ -1250,6 +1517,9 @@ class LightGPT:
             if not m:
                 messagebox.showwarning("Sin modelo", "Selecciona un modelo.", parent=top)
                 return
+            # Guardar host de Ollama si aplica
+            if p == "Ollama":
+                self.motor.config["ollama_host"] = en_host.get()
             # Actualizar master password en el GestorClaves
             self.gc._master = master
             self.motor.guardar_config(p, m, key, self.busqueda_web.get())
