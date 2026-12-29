@@ -28,7 +28,9 @@ else
 fi
 
 # Actualizar base de datos
-update-desktop-database ~/.local/share/applications/ 2>/dev/null
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$HOME/.local/share/applications/" 2>/dev/null
+fi
 
 echo -e "${VERDE}¡Desinstalación completada!${NC}"
 echo -e "El proyecto en sí no se ha eliminado."

@@ -1,66 +1,57 @@
 # 🤖 LightGPT - Cliente IA Ultra Ligero
 
-**LightGPT** es un cliente de Inteligencia Artificial minimalista diseñado específicamente para hardware con recursos limitados (como procesadores **Intel Atom**) y sistemas operativos Linux (**antiX, MX Linux, Cachy OS**). 
+**LightGPT (v2.1.0)** es un cliente de Inteligencia Artificial minimalista diseñado específicamente para hardware con recursos limitados (como procesadores **Intel Atom**) y sistemas operativos Linux (**antiX, MX Linux, Cachy OS**).
 
-Permite conectar con los principales proveedores de IA del mercado de forma gratuita y eficiente, evitando el alto consumo de recursos de los navegadores web modernos.
+Permite conectar con los principales proveedores de IA —tanto en la nube como locales— de forma eficiente, evitando el alto consumo de recursos de los navegadores web modernos.
 
 ---
 
 ## ✨ Características Principales
 
-* **Multiproveedor:** Soporte nativo para **7 proveedores** — Google (Gemini), Groq (Llama/Mixtral), Cohere (Command), Mistral, NVIDIA, OpenRouter (Modelos Free) y **Ollama** (local/remoto sin API Key).
-* **Seguridad de Claves:** Las API Keys no se guardan en texto plano. Usa el **keyring del sistema** (gnome-keyring/KWallet) cuando está disponible, o **PBKDF2-HMAC-SHA256 + XOR-256** con contraseña maestra como fallback.
-* **Streaming (Ollama):** Respuestas en tiempo real, token a token, con renderizado progresivo.
-* **Renderizado Markdown:** Visualización formateada de negrita, cursiva, código, tablas, listas y encabezados directamente en la interfaz.
-* **Analizador de Archivos (📎):** Capacidad para cargar scripts (`.py`, `.js`, `.c`, etc.) o documentos de texto para que la IA los analice, complete o corrija.
-* **Optimización para Hardware Antiguo:** Interfaz construida íntegramente en **Tkinter**, garantizando fluidez incluso en equipos con poca RAM.
-* **Modo Siempre Encima (📌):** Opción para mantener la ventana flotante sobre otras aplicaciones.
-* **Búsqueda Web (🌐):** Integración con **Google Search** (Gemini), **DuckDuckGo Lite** (Groq, Mistral, OpenRouter, NVIDIA, Ollama) y **conector nativo** (Cohere).
-* **UI no bloqueante:** Las peticiones a la API corren en segundo plano. La interfaz sigue responsiva y puedes **cancelar** la petición en cualquier momento.
-* **Botón de copiar (📋):** Copia la respuesta de la IA al portapapeles con un clic.
-* **Atajo de teclado:** `Ctrl+Enter` para enviar mensajes rápidamente.
+* **Multiproveedor (10 fuentes de IA):** Soporte nativo para **Google (Gemini)**, **Groq**, **Cohere**, **Mistral**, **NVIDIA**, **OpenRouter**, **Kilo.ai (Kilo AI Gateway)**, **TokenRouter**, **Ollama** (local/remoto sin API Key) y **Custom OpenAI** (LM Studio, `llama.cpp`, vLLM, DeepSeek o cualquier API compatible OpenAI).
+* **Multiclave por proveedor:** Guarda una API Key distinta para cada proveedor sin sobrescribirla al cambiar de modo, protegida mediante **keyring del SO** o **PBKDF2-HMAC-SHA256 + flujo SHA-256 autenticado (HMAC)** con contraseña maestra.
+* **Filtro «Solo modelos gratuitos»:** Checkbox integrado en Configuración para listar únicamente modelos gratuitos en **Kilo.ai** y **OpenRouter** (con opción de ver el catálogo completo con los gratuitos al principio).
+* **Streaming universal (SSE + NDJSON):** Respuestas en tiempo real token a token para todos los proveedores compatibles, con opción rápida para activar o desactivar (`⚡ Stream`).
+* **Selector rápido en barra principal:** Cambia de proveedor y modelo directamente desde la ventana principal sin abrir configuración.
+* **System Prompts y Temperatura:** Perfiles predefinidos (*Ninguno*, *Asistente conciso*, *Programador*, *Traductor*, *Personalizado*) y ajuste de temperatura (`0.0` – `1.5`).
+* **Gestión y exportación de conversaciones:** Guarda el chat actual en Markdown (`.md`) o JSON (`.json`) (`💾`) y carga sesiones guardadas previamente (`📂`).
+* **Modo CLI ligero (sin Tkinter):** Haz consultas rápidas desde terminal reutilizando `MotorIA` sin consumir recursos gráficos:
+  ```bash
+  python3 light_gpt.py -p "Explica qué es PBKDF2 en 2 líneas"
+  python3 light_gpt.py --provider Kilo.ai --free --list-models
+  python3 light_gpt.py -i --provider Ollama --model llama3.2
+  ```
+* **Renderizado Markdown mejorado:** Soporte para encabezados, negrita, cursiva, código inline y en bloque, listas ordenadas y con viñetas, tablas con alineación y botón de copiar con confirmación visual.
+* **Adjuntar archivos (`📎`):** Adjunta scripts o textos conservando el mensaje previo y protegiendo la memoria con un límite de 256 KB.
+* **Búsqueda Web (`🌐`):** Integración con **Google Search** (Gemini) y **DuckDuckGo** (`ddgs`) para el resto de proveedores.
+* **UI no bloqueante y cancelable:** Las peticiones y la sincronización de modelos corren en hilos secundarios; puedes cancelar cualquier petición con `⏹`.
 
 ---
 
 ## 🚀 Requisitos del Sistema
 
-* **Python 3.x** (Instalado por defecto en la mayoría de las distribuciones).
-* **Entorno virtual:** Se recomienda crear un `.venv` para aislar dependencias.
-* **Dependencia pip:** `ddgs>=9.14.4` (necesaria para la búsqueda web por DuckDuckGo).
-* **Conexión a Internet:** Necesaria para la comunicación con las APIs de los proveedores.
+* **Python 3.x** (compatible con x86-32 / Intel Atom).
+* **Tkinter** (`python3-tk` en algunas distribuciones ligeras).
+* **Entorno virtual recomendado:**
+  ```bash
+  python3 -m venv .venv
+  source .venv/bin/activate
+  pip install -r requirements.txt
+  ```
+* **Dependencia opicional:** `ddgs>=9.14.4` (solo necesaria para búsqueda web vía DuckDuckGo). `keyring` es opcional (si está instalado, guarda las claves en el llavero del SO).
 
 ---
 
-## 🛠️ Instalación y Actualización
+## 🛠️ Instalación y Desinstalación
 
-El proyecto incluye un script de automatización (`scripts/instalar_light_gpt.sh`) que configura el lanzador en tu menú de aplicaciones y gestiona el icono de forma automática.
+### Instalación automática (menú de aplicaciones)
+```bash
+chmod +x scripts/instalar_light_gpt.sh
+./scripts/instalar_light_gpt.sh
+```
+El lanzador `.desktop` se genera con `Path=` y rutas absolutas correctamente entrecomilladas, garantizando que `light_gpt.json` y `light_gpt_salt.bin` se guarden siempre en la carpeta del proyecto.
 
-### Pasos para instalar:
-
-1.  **Preparar los archivos:** Coloca en una misma carpeta la totalidad del proyecto (script, icono, scripts/).
-
-2.  **Crear el entorno virtual e instalar dependencias:**
-    ```bash
-    python3 -m venv .venv
-    source .venv/bin/activate
-    pip install -r requirements.txt
-    ```
-
-3.  **Dar permisos al instalador:**
-    ```bash
-    chmod +x scripts/instalar_light_gpt.sh
-    ```
-
-4.  **Ejecutar la instalación:**
-    ```bash
-    ./scripts/instalar_light_gpt.sh
-    ```
-    *El script solicitará el nombre de tu archivo `.py`. Al finalizar, el programa aparecerá en tu menú de aplicaciones (categoría Desarrollo o Accesorios).*
-
-### Desinstalación:
-
-El proyecto incluye un script de desinstalación (`scripts/desinstalar_light_gpt.sh`) que elimina el lanzador y el icono del sistema.
-
+### Desinstalación
 ```bash
 chmod +x scripts/desinstalar_light_gpt.sh
 ./scripts/desinstalar_light_gpt.sh
@@ -68,34 +59,30 @@ chmod +x scripts/desinstalar_light_gpt.sh
 
 ---
 
-## ⚙️ Configuración Inicial
+## ⚙️ Configuración y Proveedores
 
-1.  Inicia la aplicación y pulsa el icono de engranaje (**⚙**).
-2.  Elige tu proveedor (se recomienda **Groq** por su extrema velocidad o **Google** por capacidad de razonamiento).
-3.  Introduce tu **API KEY** (no necesaria para Ollama).
-4.  Si no dispones de keyring del sistema, se te pedirá una **contraseña maestra** para proteger las claves locales.
-5.  Pulsa el botón de refresco (**🔄**) para obtener la lista actualizada de modelos activos.
-6.  Pulsa **GUARDAR**.
+Pulsa **⚙** para configurar proveedores y guardar sus claves individuales:
+
+| Proveedor | Endpoint Base | API Key | Opciones específicas |
+| :--- | :--- | :---: | :--- |
+| **Google** | `generativelanguage.googleapis.com` | Sí | Búsqueda nativa (`google_search`) |
+| **Groq** | `api.groq.com/openai/v1` | Sí | — |
+| **Cohere** | `api.cohere.ai/v2` | Sí | — |
+| **Mistral** | `api.mistral.ai/v1` | Sí | — |
+| **NVIDIA** | `integrate.api.nvidia.com/v1` | Sí | — |
+| **OpenRouter** | `openrouter.ai/api/v1` | Sí | Checkbox **Solo gratuitos** |
+| **Kilo.ai** | `ai-gateway.kilo.ai/api/v1` | Sí* | Checkbox **Solo gratuitos** (`kilo-auto/free`) |
+| **TokenRouter** | `api.tokenrouter.com/v1` | Sí | Base URL editable (autodetecta `api.tokenrouter.io` con claves `tr_...`) |
+| **Ollama** | Configurable (`localhost:11434`) | No | Soporta `host:puerto`, `http://...` y `https://...` |
+| **Custom OpenAI** | Configurable (`http://localhost:1234/v1`) | Opcional | Compatible con LM Studio, llama.cpp, vLLM, DeepSeek, etc. |
 
 ---
 
 ## 📋 Notas Técnicas y Seguridad
 
-* **Persistencia:** La configuración se guarda en `light_gpt.json` dentro de la carpeta del script.
-* **Cifrado:** 
-  - **Nivel A (keyring):** La API Key se almacena en el keyring del SO (gnome-keyring, KWallet, Credential Store). No se escribe en disco.
-  - **Nivel B (PBKDF2):** Si no hay keyring, se deriva una clave de 256 bits con PBKDF2-HMAC-SHA256 (200 000 iteraciones) desde una contraseña maestra, y se cifra la API Key con XOR-256. La contraseña maestra nunca se guarda en disco.
-  - **Legacy v1.9:** Si la contraseña maestra está vacía, se usa el cifrado XOR simple hacia atrás compatible.
-* **Timeouts:** 60 segundos para APIs cloud, 300 segundos para Ollama (modelos locales).
-* **Streaming:** Ollama renderiza la respuesta en tiempo real; el resto de proveedores reciben la respuesta completa.
-
----
-
-## 🐧 Compatibilidad Linux
-
-* **antiX / MX Linux:** Compatible con gestores de ventanas ligeros como Fluxbox, JWM y XFCE.
-* **Cachy OS (Wayland):** Incluye soporte para `StartupWMClass`, asegurando que el icono se visualice correctamente en el dock de Wayland.
-
----
-
-**Desarrollado para ser rápido, privado y eficiente. ¡Disfruta de la IA en cualquier equipo!**
+* **Persistencia:** `light_gpt.json` y `light_gpt_salt.bin` se guardan siempre junto a `light_gpt.py` con permisos `0600`.
+* **Cifrado local (sin keyring):**
+  * Las claves se cifran individualmente con **nonce aleatorio de 16 bytes + flujo SHA-256 + etiqueta HMAC-SHA256** (clave derivada mediante PBKDF2-HMAC-SHA256 con 200 000 iteraciones).
+  * Compatible automáticamente con configuraciones antiguas (v1.9 y v2.0).
+  * La contraseña maestra nunca se guarda en disco.
+* **Timeouts:** 60 segundos para proveedores cloud; 300 segundos para Ollama y Custom OpenAI.

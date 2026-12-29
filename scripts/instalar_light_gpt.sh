@@ -23,30 +23,35 @@ if [ ! -f "$SCRIPT_VENV" ]; then
     exit 1
 fi
 
+RUTA_APPS="$HOME/.local/share/applications"
+RUTA_ICONOS="$HOME/.local/share/icons"
+RUTA_DESKTOP="$RUTA_APPS/light_gpt.desktop"
+
+mkdir -p "$RUTA_APPS"
+
 # Icono
 ICON_NAME="light_gpt.png"
 if [ -f "$RUTA_ACTUAL/$ICON_NAME" ]; then
-    mkdir -p "$HOME/.local/share/icons"
-    cp -f "$RUTA_ACTUAL/$ICON_NAME" "$HOME/.local/share/icons/light_gpt.png"
+    mkdir -p "$RUTA_ICONOS"
+    cp -f "$RUTA_ACTUAL/$ICON_NAME" "$RUTA_ICONOS/light_gpt.png"
     echo -e "${VERDE}✔ Icono actualizado.${NC}"
-    ICON_TO_USE="light_gpt"
+    ICON_TO_USE="$RUTA_ICONOS/light_gpt.png"
 else
     echo -e "${AMARILLO}Aviso: No se encuentra $ICON_NAME. Usando icono genérico.${NC}"
     ICON_TO_USE="system-search"
 fi
-
-RUTA_DESKTOP="$HOME/.local/share/applications/light_gpt.desktop"
 
 echo -e "${AZUL}Generando lanzador .desktop...${NC}"
 cat <<EOF > "$RUTA_DESKTOP"
 [Desktop Entry]
 Name=LightGPT
 Comment=Cliente IA ligero
-Exec=$SCRIPT_VENV "$RUTA_ACTUAL/$SCRIPT_NAME"
+Path=$RUTA_ACTUAL
+Exec="$SCRIPT_VENV" "$RUTA_ACTUAL/$SCRIPT_NAME"
 Icon=$ICON_TO_USE
 Terminal=false
 Type=Application
-Categories=Development;Utility
+Categories=Development;Utility;
 StartupNotify=true
 StartupWMClass=LightGPT
 EOF
